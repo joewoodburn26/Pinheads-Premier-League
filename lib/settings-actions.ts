@@ -7,6 +7,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { POKEDEX_TAG } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
 import { recomputeRecords } from "@/lib/report-store";
+import { roundRobin } from "@/lib/round-robin";
 import { createListCopy } from "@/lib/point-lists-store";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -59,7 +60,7 @@ async function createTeam(
   return data.id as string;
 }
 
-/** Round-robin schedule (one bye per week for odd team counts), max 8 weeks. */
+/** Random round-robin schedule (one bye per week for odd team counts), max 8 weeks. See lib/round-robin.ts. */
 async function buildSchedule(supabase: Supabase, seasonId: string) {
   const { data: teams, error: teamsError } = await supabase.from("teams").select("id").eq("season_id", seasonId);
   if (teamsError) throw new Error(teamsError.message);
@@ -70,22 +71,9 @@ async function buildSchedule(supabase: Supabase, seasonId: string) {
   await recomputeRecords(supabase, seasonId);
   if (!teams || teams.length < 2) return;
 
-  const ids: string[] = teams.map((t) => t.id as string);
-  if (ids.length % 2 !== 0) ids.push("BYE");
-  const n = ids.length;
-  const weeks = Math.min(n - 1, 8);
-  const rows: Record<string, unknown>[] = [];
-
-  for (let round = 0; round < weeks; round++) {
-    for (let i = 0; i < n / 2; i++) {
-      const home = ids[i];
-      const away = ids[n - 1 - i];
-      if (home !== "BYE" && away !== "BYE") {
-        rows.push({ season_id: seasonId, week: round + 1, home_team: home, away_team: away, winner: null, is_bye: false });
-      }
-    }
-    ids.splice(1, 0, ids.pop()!);
-  }
+  const rows = roundRobin(teams.map((t) => t.id as string)).map((g) => ({
+    season_id: seasonId, week: g.week, home_team: g.home, away_team: g.away, winner: null, is_bye: false,
+  }));
 
   if (rows.length > 0) {
     const { error } = await supabase.from("schedule_matches").insert(rows);
