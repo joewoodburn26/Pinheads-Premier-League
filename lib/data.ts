@@ -322,7 +322,10 @@ export async function getSchedule(seasonId: string): Promise<ScheduleMatch[]> {
     .from("schedule_matches")
     .select("*")
     .eq("season_id", seasonId)
-    .order("week");
+    .order("week")
+    // Game ids are random, so this mixes up the order within each week (no team is
+    // always listed first) while keeping it the same on every page load
+    .order("id");
 
   return (data ?? []).map(row => ({
     id:       row.id,
