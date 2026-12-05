@@ -16,6 +16,7 @@ import {
 } from "@/lib/settings-actions";
 import { setSeasonPointList, splitSeasonPointList } from "@/lib/point-list-actions";
 import { FORMAT_OPTIONS, formatName } from "@/lib/formats";
+import { describePlayoffFormat } from "@/lib/bracket";
 import type { PointList, Season, Team } from "@/lib/types";
 
 type Tab = "settings" | "teams" | "schedule" | "danger";
@@ -367,16 +368,15 @@ function SettingsTab({ season, teamCount, pointLists }: { season: Season; teamCo
         <div className="mt-2"><Message flash={roster.flash} /></div>
       </Row>
 
-      <Row title="Playoff teams" help="If it isn't 2, 4, 8 or 16, the top seeds get a first-round bye. Re-seed the bracket on the Schedule page after changing this.">
+      <Row title="Playoff teams" help="If it isn't 2, 4, 8 or 16, either the top seeds get a bye or the lowest seeds play in for the last spots. Re-seed the bracket on the Schedule page after changing this.">
         <div className="flex flex-wrap gap-2">
           <select value={playoffTeams} onChange={(e) => setPlayoffTeams(e.target.value)} className={`${select} min-w-0 flex-1`}>
-            <option value="all">All teams ({teamCount})</option>
+            <option value="all">All teams ({teamCount}){describePlayoffFormat(teamCount) ? ` (${describePlayoffFormat(teamCount)})` : ""}</option>
             {Array.from({ length: Math.max(0, teamCount - 2) }, (_, i) => i + 2).map((n) => {
-              let bracket = 1;
-              while (bracket < n) bracket *= 2;
+              const note = describePlayoffFormat(n);
               return (
                 <option key={n} value={String(n)}>
-                  Top {n}{bracket !== n ? ` (${bracket - n} bye${bracket - n === 1 ? "" : "s"})` : ""}
+                  Top {n}{note ? ` (${note})` : ""}
                 </option>
               );
             })}

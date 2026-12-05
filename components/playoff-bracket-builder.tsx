@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { MatchCard, type TeamVisual } from "@/components/schedule/match-card";
 import type { StandingRow } from "@/components/schedule/standings";
-import { bracketSize, roundCount, roundName } from "@/lib/bracket";
+import { describePlayoffFormat, playoffFormat, roundCount, roundName } from "@/lib/bracket";
 import { seedPlayoffs, setFirstRoundTeam, type PlayoffMatch } from "@/lib/playoff-actions";
 import type { ScheduleMatch } from "@/lib/types";
 
@@ -34,9 +34,11 @@ function gamesWon(m: PlayoffMatch): [number | null, number | null] {
 // ─── One match in the bracket ─────────────────────────────────────────────────
 
 function TeamLine({
-  team, seed, score, state, editing, options, onPick,
+  team, seed, score, state, editing, options, onPick, placeholder,
 }: {
   team?: TeamVisual; seed: number | null; score: number | null; state: "win" | "loss" | "none";
+  /** Shown instead of "TBD" when the spot is still open */
+  placeholder?: string;
   editing?: boolean; options?: { id: string; label: string }[]; onPick?: (id: string) => void;
 }) {
   return (
@@ -58,7 +60,7 @@ function TeamLine({
         </select>
       ) : (
         <span className={`min-w-0 flex-1 truncate text-sm ${team ? (state === "win" ? "font-black" : "font-semibold") : "italic text-muted-foreground"}`}>
-          {team?.name ?? "TBD"}
+          {team?.name ?? placeholder ?? "TBD"}
         </span>
       )}
       {score !== null && <span className={`text-sm font-black tabular-nums ${state === "win" ? "" : "text-muted-foreground"}`}>{score}</span>}
@@ -68,8 +70,9 @@ function TeamLine({
 }
 
 function BracketMatch({
-  m, visual, seedOf, selected, onSelect, editing, options, onPick,
+  m, visual, seedOf, selected, onSelect, editing, options, onPick, placeholder,
 }: {
+  placeholder?: (side: 1 | 2) => string | undefined;
   m: PlayoffMatch;
   visual: (id: string | null) => TeamVisual | undefined;
   seedOf: (m: PlayoffMatch, side: 1 | 2) => number | null;
@@ -101,9 +104,9 @@ function BracketMatch({
       className={`w-[230px] divide-y divide-white/5 rounded-lg border bg-card text-left transition ${selected ? "ring-2 ring-primary" : "hover:border-white/30"}`}
       style={accent ? { borderColor: `${accent}88` } : undefined}
     >
-      <TeamLine team={t1} seed={seedOf(m, 1)} score={g1} state={state(m.team1Id)}
+      <TeamLine team={t1} seed={seedOf(m, 1)} score={g1} state={state(m.team1Id)} placeholder={placeholder?.(1)}
         editing={editing && m.round === 1} options={options} onPick={(id) => onPick(1, id)} />
-      <TeamLine team={t2} seed={seedOf(m, 2)} score={g2} state={state(m.team2Id)}
+      <TeamLine team={t2} seed={seedOf(m, 2)} score={g2} state={state(m.team2Id)} placeholder={placeholder?.(2)}
         editing={editing && m.round === 1} options={options} onPick={(id) => onPick(2, id)} />
     </button>
   );
@@ -134,12 +137,14 @@ export function PlayoffBracketBuilder({
   const [mobileRound, setMobileRound] = useState<number | null>(null);
 
   const qualifiers = Math.min(standings.length, playoffTeams ?? standings.length);
+  const format = playoffFormat(qualifiers);
   const rounds = useMemo(() => {
     const byRound = new Map<number, PlayoffMatch[]>();
     for (const m of playoffMatches) byRound.set(m.round, [...(byRound.get(m.round) ?? []), m]);
     return [...byRound.entries()].sort((a, b) => a[0] - b[0]).map(([round, ms]) => ({
       round,
-      name: ms[0]?.roundName || roundName(round, qualifiers),
+      // Round names follow the current wording (older brackets saved "Opening Round")
+      name: roundName(round, qualifiers) || ms[0]?.roundName,
       matches: ms.sort((a, b) => a.slotIndex - b.slotIndex),
     }));
   }, [playoffMatches, qualifiers]);
@@ -153,6 +158,29 @@ export function PlayoffBracketBuilder({
   const seedOf = (m: PlayoffMatch, side: 1 | 2) =>
     (side === 1 ? m.team1Seed : m.team2Seed) ?? standingSeed(side === 1 ? m.team1Id : m.team2Id);
   const teamOptions = standings.map((r) => ({ id: r.teamId, label: `#${r.seed} ${r.teamName}` }));
+
+  // ── Play-in layout: most teams skip round 1, so show its real games on their own ──
+  const firstRound = rounds.find((r) => r.round === 1);
+  const secondRound = rounds.find((r) => r.round === 2);
+  const playInMode = format.style === "playin" && !!firstRound && !!secondRound && !editing;
+  const playInGames = playInMode ? firstRound!.matches.filter((m) => !m.isBye) : [];
+  const bracketRounds = playInMode ? rounds.filter((r) => r.round > 1) : rounds;
+  const feeder = (slot: number) => firstRound?.matches.find((m) => m.slotIndex === slot);
+  /** Open spot in round 2 waiting on a play-in game */
+  const placeholderFor = (m: PlayoffMatch) => (side: 1 | 2) => {
+    if (!playInMode || m.round !== 2) return undefined;
+    const f = feeder(m.slotIndex * 2 + (side - 1));
+    return f && !f.isBye && !f.winner ? "Play-in winner" : undefined;
+  };
+  /** "Winner plays #2 Akron Aggrons in the Quarterfinals" */
+  const playInNext = (m: PlayoffMatch) => {
+    const other = feeder(m.slotIndex ^ 1);
+    const next = secondRound?.name ?? "next round";
+    if (other?.isBye && other.team1Id) {
+      return `Winner plays #${seedOf(other, 1) ?? "?"} ${visual(other.team1Id)?.name ?? ""} in the ${next}`;
+    }
+    return `Winner plays another play-in winner in the ${next}`;
+  };
 
   function seed(reset = false) {
     setError("");
@@ -194,7 +222,7 @@ export function PlayoffBracketBuilder({
           <h2 className="text-2xl font-black">Playoffs</h2>
           <p className="text-sm text-muted-foreground">
             {qualifiers === standings.length ? "All" : `Top ${qualifiers} of`} {standings.length} teams · single elimination · Bo3
-            {bracketSize(qualifiers) !== qualifiers ? ` · top ${bracketSize(qualifiers) - qualifiers} seed${bracketSize(qualifiers) - qualifiers === 1 ? "" : "s"} get a bye` : ""}
+            {describePlayoffFormat(qualifiers) ? ` · ${describePlayoffFormat(qualifiers)}` : ""}
           </p>
         </div>
         {canSetup && (
@@ -261,12 +289,38 @@ export function PlayoffBracketBuilder({
         </Card>
       )}
 
+      {/* ── Play-in (desktop) ───────────────────────────────────────── */}
+      {playInMode && (
+        <div className="hidden space-y-3 lg:block">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Play-in</p>
+            <p className="text-sm text-muted-foreground">
+              Seeds {format.firstPlayInSeed}–{qualifiers} play for the last {format.games === 1 ? "spot" : `${format.games} spots`} in the {secondRound!.name}. Everyone else is already in.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-4">
+            {playInGames.map((m) => (
+              <div key={m.id} className="space-y-1">
+                <BracketMatch
+                  m={m} visual={visual} seedOf={seedOf}
+                  selected={selectedId === m.id}
+                  onSelect={() => setSelectedId(m.id === selectedId ? null : m.id)}
+                  editing={false} options={teamOptions}
+                  onPick={(side, id) => pick(m.id, side, id)}
+                />
+                <p className="max-w-[230px] text-[11px] text-muted-foreground">{playInNext(m)}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ── Bracket: desktop ────────────────────────────────────────── */}
       {hasBracket && (
         <div className="hidden overflow-x-auto pb-2 lg:block">
           <div className="flex min-w-fit gap-8">
-            {rounds.map((r, ri) => {
-              const last = ri === rounds.length - 1;
+            {bracketRounds.map((r, ri) => {
+              const last = ri === bracketRounds.length - 1;
               const pairs = last ? [r.matches] : Array.from({ length: Math.ceil(r.matches.length / 2) }, (_, i) => r.matches.slice(i * 2, i * 2 + 2));
               return (
                 <div key={r.round} className="flex flex-col">
@@ -284,6 +338,7 @@ export function PlayoffBracketBuilder({
                               onSelect={() => setSelectedId(m.id === selectedId ? null : m.id)}
                               editing={editing} options={teamOptions}
                               onPick={(side, id) => pick(m.id, side, id)}
+                              placeholder={placeholderFor(m)}
                             />
                           </div>
                         ))}
@@ -353,15 +408,19 @@ export function PlayoffBracketBuilder({
                     />
                   ) : (
                     <Card key={m.id} className="p-3 text-sm text-muted-foreground">
-                      {visual(m.team1Id)?.name ?? "TBD"} vs {visual(m.team2Id)?.name ?? "TBD"}
+                      {visual(m.team1Id)?.name ?? placeholderFor(m)(1) ?? "TBD"} vs {visual(m.team2Id)?.name ?? placeholderFor(m)(2) ?? "TBD"}
                     </Card>
                   ),
                 )}
-                {byes.length > 0 && (
+                {byes.length > 0 && (playInMode ? (
+                  <p className="text-xs text-muted-foreground">
+                    Seeds {format.firstPlayInSeed}–{qualifiers} play for the last {format.games === 1 ? "spot" : `${format.games} spots`} in the {secondRound!.name}. Everyone else is already in.
+                  </p>
+                ) : (
                   <p className="text-xs text-muted-foreground">
                     Byes: {byes.map((m) => `#${seedOf(m, 1)} ${visual(m.team1Id)?.name ?? ""}`).join(", ")}
                   </p>
-                )}
+                ))}
               </div>
             );
           })}

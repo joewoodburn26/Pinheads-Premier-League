@@ -34,11 +34,35 @@ export function firstRound(teams: number): { slot: number; seed1: number; seed2:
   return out;
 }
 
-/** "Finals", "Semifinals", … by matches left in the round; round 1 with byes is "Opening Round". */
+/**
+ * How a playoff of `teams` qualifiers is laid out when it isn't a clean 2/4/8/16:
+ *  - "bye":    only a few top seeds rest (Top 6 → seeds 1–2 get byes)
+ *  - "playin": most teams go straight through and the lowest seeds play in
+ *              for the last spots (All 10 → seeds 7–10 play for 2 spots)
+ */
+export function playoffFormat(teams: number) {
+  const bracket = bracketSize(teams);
+  const byes = bracket - teams;
+  const games = teams - bracket / 2; // first-round games actually played
+  const style: "none" | "bye" | "playin" = byes === 0 ? "none" : byes > games * 2 ? "playin" : "bye";
+  return { bracket, byes, games, style, firstPlayInSeed: teams - games * 2 + 1 };
+}
+
+/** One line for the Playoffs tab and settings: "seeds 7–10 play in for the last 2 spots" / "top 2 seeds get a bye". */
+export function describePlayoffFormat(teams: number): string {
+  const f = playoffFormat(teams);
+  if (f.style === "none") return "";
+  if (f.style === "playin") {
+    return `seeds ${f.firstPlayInSeed}–${teams} play in for the last ${f.games === 1 ? "spot" : `${f.games} spots`}`;
+  }
+  return f.byes === 1 ? "the top seed gets a bye" : `top ${f.byes} seeds get a bye`;
+}
+
+/** "Finals", "Semifinals", … by matches left in the round; round 1 with byes is "Play-in" or "Opening Round". */
 export function roundName(round: number, teams: number): string {
   const total = roundCount(teams);
   const matches = bracketSize(teams) / 2 ** round;
-  if (round === 1 && bracketSize(teams) !== teams) return "Opening Round";
+  if (round === 1 && bracketSize(teams) !== teams) return playoffFormat(teams).style === "playin" ? "Play-in" : "Opening Round";
   if (round === total) return "Finals";
   if (matches === 2) return "Semifinals";
   if (matches === 4) return "Quarterfinals";
