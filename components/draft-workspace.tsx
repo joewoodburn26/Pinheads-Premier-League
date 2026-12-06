@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect, useRef, useTransition } from "react";
+import { createContext, useContext, useMemo, useState, useEffect, useRef, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, X, LayoutList, LayoutGrid, ChevronUp, ChevronDown, Share2, Download, Trash2, Bookmark, Swords, Sparkles, SlidersHorizontal } from "lucide-react";
@@ -77,26 +77,60 @@ function SortBtn({ label, sortKey, current, dir, onClick }: {
   );
 }
 
+// ─── Drafted Pokémon (on a team's roster this season) ─────────────────────────
+
+/** Who has a Pokémon on their roster in the active season. */
+export type DraftedInfo = { teamId: string; teamName: string; color: string; mine: boolean };
+const DraftedContext = createContext<Record<string, DraftedInfo>>({});
+const useDrafted = (id: string) => useContext(DraftedContext)[id];
+
+function DraftedBadge({ info, compact = false }: { info: DraftedInfo; compact?: boolean }) {
+  const label = info.mine ? "On your team" : compact ? info.teamName : `Drafted · ${info.teamName}`;
+  return (
+    <span
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full border font-bold ${compact ? "px-1.5 py-0 text-[9px]" : "px-2 py-0.5 text-[11px]"}`}
+      style={{ borderColor: `${info.color}aa`, background: `${info.color}26`, color: info.mine ? undefined : "#fff" }}
+      title={info.mine ? "On your roster" : `Drafted by ${info.teamName}`}
+    >
+      <span className="size-1.5 shrink-0 rounded-full" style={{ background: info.color }} />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
 // ─── Tier cell ────────────────────────────────────────────────────────────────
 
 function TierCell({ mon, inBuilder, onToggle }: {
   mon: Pokemon; inBuilder: boolean; onToggle: () => void;
 }) {
   const types = pokemonTypesFor(mon);
+  const drafted = useDrafted(mon.id);
   return (
     <div onClick={onToggle}
       className={`flex flex-col items-center gap-1 rounded-lg border p-2 text-center cursor-pointer transition-colors ${
         inBuilder ? "border-primary bg-primary/10 ring-1 ring-primary" : "bg-card hover:border-primary/40 hover:bg-muted/30"
-      }`}
-      title={inBuilder ? `Remove ${mon.name}` : `Add ${mon.name}`}
+      } ${drafted && !inBuilder && !drafted.mine ? "opacity-60 hover:opacity-100" : ""}`}
+      title={`${inBuilder ? `Remove ${mon.name}` : `Add ${mon.name}`}${drafted ? (drafted.mine ? " · on your team" : ` · drafted by ${drafted.teamName}`) : ""}`}
     >
       <PokemonSprite src={mon.spriteUrl} name={mon.name} size={48} stillOnTouch className="size-12" />
       <p className="text-xs font-semibold leading-tight">{mon.name}</p>
       <div className="flex flex-wrap justify-center gap-0.5">
         {types.map((t) => <TypeBadge key={t} type={t} />)}
       </div>
+      {drafted && <DraftedBadge info={drafted} compact />}
       {inBuilder && <p className="text-[10px] text-primary font-bold">✓</p>}
     </div>
+  );
+}
+
+/** In the Team Builder: warn when a picked Pokémon is already on another team. */
+function BuilderDraftedNote({ id }: { id: string }) {
+  const drafted = useDrafted(id);
+  if (!drafted || drafted.mine) return null;
+  return (
+    <p className="truncate rounded px-1.5 py-0.5 text-[10px] font-semibold text-amber-300" style={{ background: `${drafted.color}22` }}>
+      ⚠ Drafted by {drafted.teamName}
+    </p>
   );
 }
 
@@ -587,6 +621,7 @@ function TeamBuilder({
             )}
             {slots.map(({ pokemon: mon, note }) => (
               <div key={mon.id} className="rounded-lg border bg-muted/30 p-2 space-y-1.5">
+                <BuilderDraftedNote id={mon.id} />
                 <div className="flex items-center gap-1.5">
                   <PokemonSprite src={mon.spriteUrl} name={mon.name} size={28} stillOnTouch className="size-7 shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -750,9 +785,11 @@ export type MoveOption = { id: string; name: string; type: PokemonType };
 
 const EMPTY_ABILITIES: Record<string, string[]> = {};
 const EMPTY_MOVES: MoveOption[] = [];
+const EMPTY_DRAFTED: Record<string, DraftedInfo> = {};
 
 export function DraftWorkspace({
   pokemon, budget, seasonName, planContext, initialPlan, abilitiesById = EMPTY_ABILITIES, moveOptions = EMPTY_MOVES, formatLabel,
+  draftedBy = EMPTY_DRAFTED,
 }: {
   pokemon: Pokemon[];
   budget: number;
@@ -765,7 +802,11 @@ export function DraftWorkspace({
   /** Moves learnable in the season's format (move search suggestions) */
   moveOptions?: MoveOption[];
   formatLabel?: string;
+  /** Pokémon on a roster this season: id → team */
+  draftedBy?: Record<string, DraftedInfo>;
 }) {
+  // ── Drafted filter ──
+  const [draftFilter, setDraftFilter] = useState<"all" | "available" | "drafted">("all");
   // ── Move + ability search ──
   const [abilityQuery, setAbilityQuery] = useState("");
   const [moveInput, setMoveInput] = useState("");
@@ -938,9 +979,11 @@ export function DraftWorkspace({
       if (aq && !(abilitiesById[m.id] ?? []).some(a => a.toLowerCase().includes(aq))) return false;
       if (selectedMoves.length > 0 && moveMatches && !moveMatches.has(m.id)) return false;
       if (types.length > 0 && !types.every(t => pokemonTypesFor(m).includes(t))) return false;
+      if (draftFilter === "available" && draftedBy[m.id]) return false;
+      if (draftFilter === "drafted" && !draftedBy[m.id]) return false;
       return true;
     });
-  }, [legal, query, types, abilityQuery, abilitiesById, selectedMoves, moveMatches]);
+  }, [legal, query, types, abilityQuery, abilitiesById, selectedMoves, moveMatches, draftFilter, draftedBy]);
 
   const chipCounts = useMemo(() => {
     const counts = new Map<number, number>();
@@ -950,6 +993,7 @@ export function DraftWorkspace({
   }, [legal, pool]);
 
   const searching = query.trim().length > 0;
+  const draftedCount = useMemo(() => legal.filter(m => draftedBy[m.id]).length, [legal, draftedBy]);
   const showing = pts.size > 0 || searching;
 
   const filtered = useMemo(() => {
@@ -963,7 +1007,7 @@ export function DraftWorkspace({
   }, [pool, pts, showing, sortKey, sortDir]);
 
   // New selection or filters: start the tier view from the top again
-  useEffect(() => { setTierLimit(TIER_STEP); }, [pts, query, types, abilityQuery, selectedMoves]);
+  useEffect(() => { setTierLimit(TIER_STEP); }, [pts, query, types, abilityQuery, selectedMoves, draftFilter]);
 
   function pickPoints(v: number) {
     setPage(1);
@@ -1028,6 +1072,19 @@ export function DraftWorkspace({
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Point values</p>
+          {draftedCount > 0 && (
+            <div className="flex overflow-hidden rounded-full border text-xs font-semibold" role="group" aria-label="Drafted Pokémon">
+              {([["all", "Show all"], ["available", "Available only"], ["drafted", `Drafted (${draftedCount})`]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => { setDraftFilter(key); setPage(1); }}
+                  className={`px-2.5 py-0.5 transition-colors ${draftFilter === key ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             onClick={() => { setRangeMode(r => !r); setAnchor(null); }}
             className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${rangeMode ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}
@@ -1188,6 +1245,7 @@ export function DraftWorkspace({
   );
 
   return (
+    <DraftedContext.Provider value={draftedBy}>
     <div className="space-y-4 xl:space-y-0">
       {/* ── Phones + tablets: team bar frozen at the top, opens the Team Builder ── */}
       <div ref={barRef} className="sticky z-20 -mx-1 bg-background/90 px-1 py-1.5 backdrop-blur xl:hidden" style={{ top: headerH }}>
@@ -1236,13 +1294,14 @@ export function DraftWorkspace({
               {paginated.map(mon => {
                 const inBuilder = slots.some(s => s.pokemon.id === mon.id);
                 const canAdd = !inBuilder && slots.length < 10;
+                const drafted = draftedBy[mon.id];
                 return (
                   <Card key={mon.id} onClick={() => toggleBuilder(mon)}
                     className={`p-4 max-md:p-2.5 cursor-pointer transition-all ${
                       inBuilder ? "border-primary/60 bg-primary/5 ring-1 ring-primary/40" :
                       canAdd    ? "hover:border-primary/40 hover:bg-muted/30" :
                       "opacity-50 cursor-not-allowed"
-                    }`}>
+                    } ${drafted && !drafted.mine && !inBuilder && canAdd ? "opacity-70 hover:opacity-100" : ""}`}>
                     <div className="flex items-center gap-4 max-md:gap-2.5">
                       <PokemonSprite src={mon.spriteUrl} name={mon.name} size={112} stillOnTouch className="size-28 shrink-0 max-md:size-14" />
                       <div className="min-w-0 flex-1 space-y-2 max-md:space-y-1">
@@ -1250,6 +1309,7 @@ export function DraftWorkspace({
                           <span className="text-xs text-muted-foreground font-mono max-md:hidden">#{String(mon.dexNumber).padStart(4, "0")}</span>
                           <h3 className="text-lg font-bold leading-tight max-md:text-base">{mon.name}</h3>
                           <div className="flex flex-wrap gap-1">{pokemonTypesFor(mon).map(t => <TypeBadge key={t} type={t} />)}</div>
+                          {drafted && <DraftedBadge info={drafted} />}
                           {inBuilder && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">✓ Added</span>}
                         </div>
                         {(abilitiesById[mon.id]?.length ?? 0) > 0 && (
@@ -1374,5 +1434,6 @@ export function DraftWorkspace({
         </div>
       )}
     </div>
+    </DraftedContext.Provider>
   );
 }

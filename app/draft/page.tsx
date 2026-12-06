@@ -1,8 +1,9 @@
 import { getActiveSeason, getPokemon } from "@/lib/data";
-import { DraftWorkspace, type LoadedPlan, type PlanContext } from "@/components/draft-workspace";
+import { DraftWorkspace, type DraftedInfo, type LoadedPlan, type PlanContext } from "@/components/draft-workspace";
 import { canEditTeam, canReport, getCurrentUser } from "@/lib/auth";
 import { getMyTeam, getPlan } from "@/lib/plans";
-import { getTeams } from "@/lib/data";
+import { getSeasonRosters, getTeams } from "@/lib/data";
+import { getDominantTypeColor } from "@/lib/team-theme";
 import { abilitiesOf, filterAvailable, formatLabel, moveOptions } from "@/lib/dex";
 
 export const revalidate = 0;
@@ -35,13 +36,24 @@ export default async function DraftPage({ searchParams }: { searchParams: Promis
           : "Your account isn't linked to a team, so plans can't be saved yet.",
       };
 
+  // ── Who already has each Pokémon on their roster this season ──
+  const [teams, rosters] = await Promise.all([getTeams(season.id), getSeasonRosters(season.id)]);
+  const draftedBy: Record<string, DraftedInfo> = {};
+  for (const team of teams) {
+    const slots = rosters.get(team.id) ?? [];
+    const color = getDominantTypeColor(slots.flatMap((s) => (s.pokemon ? [s.pokemon] : []))).color;
+    for (const slot of slots) {
+      draftedBy[slot.pokemonId] ??= { teamId: team.id, teamName: team.teamName, color, mine: team.id === myTeam?.id };
+    }
+  }
+
   // ── Plan opened with "Open in Draft Room" (only for people who can see it) ──
   const { plan: planId } = await searchParams;
   let initialPlan: LoadedPlan | null = null;
   if (planId) {
     const plan = await getPlan(planId);
     if (plan) {
-      const team = (await getTeams(season.id)).find((t) => t.id === plan.teamId);
+      const team = teams.find((t) => t.id === plan.teamId);
       if (team && canEditTeam(user, team.coachId)) {
         initialPlan = { id: plan.id, name: plan.name, teamId: plan.teamId, picks: plan.picks };
       }
@@ -65,6 +77,7 @@ export default async function DraftPage({ searchParams }: { searchParams: Promis
         abilitiesById={abilitiesById}
         moveOptions={moveOptions(season.format)}
         formatLabel={formatLabel(season.format)}
+        draftedBy={draftedBy}
       />
     </div>
   );
