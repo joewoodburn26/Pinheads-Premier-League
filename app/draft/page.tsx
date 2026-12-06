@@ -1,5 +1,5 @@
 import { getActiveSeason, getPokemon } from "@/lib/data";
-import { DraftWorkspace, type DraftedInfo, type LoadedPlan, type PlanContext } from "@/components/draft-workspace";
+import { DraftWorkspace, type DraftedInfo, type LoadedPlan, type LoadedRoster, type PlanContext } from "@/components/draft-workspace";
 import { canEditTeam, canReport, getCurrentUser } from "@/lib/auth";
 import { getMyTeam, getPlan } from "@/lib/plans";
 import { getSeasonRosters, getTeams } from "@/lib/data";
@@ -8,7 +8,7 @@ import { abilitiesOf, filterAvailable, formatLabel, moveOptions } from "@/lib/de
 
 export const revalidate = 0;
 
-export default async function DraftPage({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
+export default async function DraftPage({ searchParams }: { searchParams: Promise<{ plan?: string; roster?: string }> }) {
   const season = await getActiveSeason();
   const [allPokemon, user] = await Promise.all([getPokemon(), getCurrentUser()]);
 
@@ -48,7 +48,7 @@ export default async function DraftPage({ searchParams }: { searchParams: Promis
   }
 
   // ── Plan opened with "Open in Draft Room" (only for people who can see it) ──
-  const { plan: planId } = await searchParams;
+  const { plan: planId, roster: rosterTeamId } = await searchParams;
   let initialPlan: LoadedPlan | null = null;
   if (planId) {
     const plan = await getPlan(planId);
@@ -57,6 +57,15 @@ export default async function DraftPage({ searchParams }: { searchParams: Promis
       if (team && canEditTeam(user, team.coachId)) {
         initialPlan = { id: plan.id, name: plan.name, teamId: plan.teamId, picks: plan.picks };
       }
+    }
+  }
+
+  // ── A team's current roster ("Open in Draft Room" on a team page): that team's coach, admins, owner ──
+  let initialRoster: LoadedRoster | null = null;
+  if (rosterTeamId && !initialPlan) {
+    const team = teams.find((t) => t.id === rosterTeamId);
+    if (team && canEditTeam(user, team.coachId)) {
+      initialRoster = { teamId: team.id, teamName: team.teamName, picks: (rosters.get(team.id) ?? []).map((s) => s.pokemonId) };
     }
   }
 
@@ -78,6 +87,7 @@ export default async function DraftPage({ searchParams }: { searchParams: Promis
         moveOptions={moveOptions(season.format)}
         formatLabel={formatLabel(season.format)}
         draftedBy={draftedBy}
+        initialRoster={initialRoster}
       />
     </div>
   );

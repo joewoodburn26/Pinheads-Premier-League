@@ -82,6 +82,8 @@ function SortBtn({ label, sortKey, current, dir, onClick }: {
 /** Who has a Pokémon on their roster in the active season. */
 export type DraftedInfo = { teamId: string; teamName: string; color: string; mine: boolean };
 const DraftedContext = createContext<Record<string, DraftedInfo>>({});
+/** Team whose roster was opened in the builder: its own Pokémon aren't flagged there */
+const LoadedTeamContext = createContext<string | null>(null);
 const useDrafted = (id: string) => useContext(DraftedContext)[id];
 
 function DraftedBadge({ info, compact = false }: { info: DraftedInfo; compact?: boolean }) {
@@ -126,7 +128,8 @@ function TierCell({ mon, inBuilder, onToggle }: {
 /** In the Team Builder: warn when a picked Pokémon is already on another team. */
 function BuilderDraftedNote({ id }: { id: string }) {
   const drafted = useDrafted(id);
-  if (!drafted || drafted.mine) return null;
+  const loadedTeam = useContext(LoadedTeamContext);
+  if (!drafted || drafted.mine || drafted.teamId === loadedTeam) return null;
   return (
     <p className="truncate rounded px-1.5 py-0.5 text-[10px] font-semibold text-amber-300" style={{ background: `${drafted.color}22` }}>
       ⚠ Drafted by {drafted.teamName}
@@ -693,6 +696,8 @@ export type PlanContext = {
 };
 
 export type LoadedPlan = { id: string; name: string; teamId: string; picks: { id: string; note: string }[] };
+/** A team's current roster, opened from its team page to try swaps */
+export type LoadedRoster = { teamId: string; teamName: string; picks: string[] };
 
 function PlanPanel({
   slots, context, loaded, onLoadedChange,
@@ -789,7 +794,7 @@ const EMPTY_DRAFTED: Record<string, DraftedInfo> = {};
 
 export function DraftWorkspace({
   pokemon, budget, seasonName, planContext, initialPlan, abilitiesById = EMPTY_ABILITIES, moveOptions = EMPTY_MOVES, formatLabel,
-  draftedBy = EMPTY_DRAFTED,
+  draftedBy = EMPTY_DRAFTED, initialRoster = null,
 }: {
   pokemon: Pokemon[];
   budget: number;
@@ -804,6 +809,8 @@ export function DraftWorkspace({
   formatLabel?: string;
   /** Pokémon on a roster this season: id → team */
   draftedBy?: Record<string, DraftedInfo>;
+  /** Team roster to start the builder with */
+  initialRoster?: LoadedRoster | null;
 }) {
   // ── Drafted filter ──
   const [draftFilter, setDraftFilter] = useState<"all" | "available" | "drafted">("all");
@@ -907,16 +914,33 @@ export function DraftWorkspace({
     setSlots(loaded);
   }, [initialPlan, pokemon]);
 
+  // ── Load a team's current roster ("Open in Draft Room" on a team page) ──
+  const [rosterNotice, setRosterNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!initialRoster || initialPlan) return;
+    const byId = new Map(pokemon.map(p => [p.id, p]));
+    const loaded = initialRoster.picks.flatMap(id => {
+      const mon = byId.get(id);
+      return mon ? [{ pokemon: mon, note: "" }] : [];
+    });
+    setSlots(loaded);
+    const missing = initialRoster.picks.length - loaded.length;
+    setRosterNotice(
+      `Loaded ${initialRoster.teamName}${/s$/i.test(initialRoster.teamName) ? "'" : "'s"} roster. Try swaps here; the real roster isn't changed.` +
+        (missing > 0 ? ` ${missing} Pokémon not in this season's format ${missing === 1 ? "was" : "were"} left out.` : ""),
+    );
+  }, [initialRoster, initialPlan, pokemon]);
+
   // ── Load team from URL on mount ──
   useEffect(() => {
-    if (initialPlan) return;
+    if (initialPlan || initialRoster) return;
     const params = new URLSearchParams(window.location.search);
     const encoded = params.get("team");
     if (encoded) {
       const loaded = decodeTeam(encoded, pokemon);
       if (loaded.length > 0) setSlots(loaded);
     }
-  }, [pokemon, initialPlan]);
+  }, [pokemon, initialPlan, initialRoster]);
 
   // ── Load picks from Randomizer (sessionStorage) ──
   useEffect(() => {
@@ -1246,7 +1270,14 @@ export function DraftWorkspace({
 
   return (
     <DraftedContext.Provider value={draftedBy}>
+    <LoadedTeamContext.Provider value={initialRoster?.teamId ?? null}>
     <div className="space-y-4 xl:space-y-0">
+      {rosterNotice && (
+        <div className="mb-4 flex items-start gap-3 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
+          <p className="flex-1">{rosterNotice}</p>
+          <button onClick={() => setRosterNotice(null)} className="text-muted-foreground hover:text-foreground" aria-label="Dismiss">✕</button>
+        </div>
+      )}
       {/* ── Phones + tablets: team bar frozen at the top, opens the Team Builder ── */}
       <div ref={barRef} className="sticky z-20 -mx-1 bg-background/90 px-1 py-1.5 backdrop-blur xl:hidden" style={{ top: headerH }}>
         <button
@@ -1434,6 +1465,7 @@ export function DraftWorkspace({
         </div>
       )}
     </div>
+    </LoadedTeamContext.Provider>
     </DraftedContext.Provider>
   );
 }

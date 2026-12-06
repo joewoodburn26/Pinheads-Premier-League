@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Flame, Settings2, Shield, Swords, Trophy, User } from "lucide-react";
+import { ExternalLink, Flame, Settings2, Shield, Swords, Trophy, User } from "lucide-react";
 import { InlineEdit } from "@/components/inline-edit";
 import { ImageUploadForm } from "@/components/image-upload-form";
 import { PokemonCard } from "@/components/pokemon-card";
@@ -49,11 +49,13 @@ export default async function TeamPage({ params }: { params: Promise<{ id: strin
   let planBudget = 105;
   let planSeasonName: string | undefined;
   let planFormat: string | undefined;
+  let inActiveSeason = false;
   if (canEdit) {
     const [plans, allPokemon, season] = await Promise.all([getTeamPlans(team.id), getPokemon(), getActiveSeason()]);
     planBudget = season?.draftBudget ?? 105;
     planSeasonName = season?.name;
     planFormat = season?.format;
+    inActiveSeason = season?.id === team.seasonId;
     planSummaries = plans.map((plan) => {
       const slots = resolvePicks(plan.picks, allPokemon);
       return {
@@ -416,8 +418,20 @@ export default async function TeamPage({ params }: { params: Promise<{ id: strin
 
         {/* ── Roster ──────────────────────────────────────────────────────── */}
         <section className="space-y-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-2xl font-black" style={{ color }}>Roster</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-2xl font-black" style={{ color }}>Roster</h2>
+              {/* Coach of this team, admins, owner: try swaps in the Draft Room */}
+              {canEdit && inActiveSeason && pokemon.length > 0 && (
+                <Link
+                  href={`/draft?roster=${team.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  title="Load this roster into the Draft Room's Team Builder to try swaps (the real roster isn't changed)"
+                >
+                  <ExternalLink size={14} /> Open in Draft Room
+                </Link>
+              )}
+            </div>
             <p className="text-sm text-muted-foreground">
               {pokemon.length} Pokémon · {totalPoints} pts{canEdit ? " · tap ☆ to choose your ace" : ""}
             </p>
