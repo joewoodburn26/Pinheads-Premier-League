@@ -281,7 +281,9 @@ export function PokemonPanel({
             {STAT_KEYS.map((k) => {
               const plus = nature?.plus === k && nature?.minus !== k;
               const minus = nature?.minus === k && nature?.plus !== k;
-              const boosted = stats && k !== "hp" && side.boosts[k] ? stats.boosted[k] : null;
+              // Stat stages and Choice Scarf (Speed) show as "→ final value"
+              const boosted = stats && k !== "hp" && stats.boosted[k] !== stats.raw[k] ? stats.boosted[k] : null;
+              const scarfed = k === "spe" && side.set.item === "Choice Scarf";
               return (
                 <tr key={k}>
                   <td className={`pr-1 text-xs font-semibold ${plus ? "text-red-400" : minus ? "text-blue-400" : ""}`}>
@@ -298,7 +300,14 @@ export function PokemonPanel({
                   </td>
                   <td className="px-1 text-center font-bold tabular-nums">
                     {stats?.raw[k] ?? "—"}
-                    {boosted !== null && <span className="ml-1 text-xs font-normal text-yellow-400">→{boosted}</span>}
+                    {boosted !== null && (
+                      <span
+                        className="ml-1 text-xs font-normal text-yellow-400"
+                        title={scarfed ? `Choice Scarf ×1.5${side.boosts.spe ? ` and ${side.boosts.spe > 0 ? "+" : ""}${side.boosts.spe} stages` : ""}` : undefined}
+                      >
+                        →{boosted}{scarfed && <span className="ml-0.5 text-[10px] text-yellow-400/80">scarf</span>}
+                      </span>
+                    )}
                   </td>
                   <td className="w-16 px-0.5">
                     {k !== "hp" && (

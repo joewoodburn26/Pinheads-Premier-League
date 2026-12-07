@@ -2,7 +2,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { hasSupabaseEnv, createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { pokemon, rulesHtml, schedule, seasons, stats, teamPokemon, teams } from "@/lib/mock-data";
+import { coaches, pokemon, rulesHtml, schedule, seasons, stats, teamPokemon, teams } from "@/lib/mock-data";
 import type { PointList, Season, Team, Pokemon, TeamPokemon, ScheduleMatch, PokemonStats, Coach, PokemonType } from "@/lib/types";
 
 // ─── Seasons ─────────────────────────────────────────────────────────────────
@@ -54,7 +54,11 @@ export async function getCoaches(): Promise<Coach[]> {
 // ─── Teams ───────────────────────────────────────────────────────────────────
 
 export async function getTeams(seasonId?: string): Promise<Team[]> {
-  if (!hasSupabaseEnv()) return teams.filter(t => !seasonId || t.seasonId === seasonId);
+  if (!hasSupabaseEnv()) {
+    return teams
+      .filter(t => !seasonId || t.seasonId === seasonId)
+      .map(t => ({ ...t, coach: t.coach ?? coaches.find(c => c.id === t.coachId) }));
+  }
   const supabase = await createSupabaseServerClient();
   const id = seasonId ?? (await getActiveSeason()).id;
   const [{ data }, { data: results }] = await Promise.all([

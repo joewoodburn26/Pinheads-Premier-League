@@ -41,6 +41,7 @@ export default async function DamageCalculatorPage() {
     .map((t, i) => ({
       id: t.id,
       name: t.teamName,
+      coachName: t.coach?.name ?? undefined,
       roster: rosters[i].map((s) => s.pokemon?.id).filter((id): id is string => !!id && legalIds.has(id)),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));

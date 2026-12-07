@@ -284,5 +284,7 @@ export function statsOf(gen: Gen, side: SideState): { base: Stats; raw: Stats; b
     const mult = b >= 0 ? (2 + b) / 2 : 2 / (2 - b);
     boosted[k] = Math.floor(raw[k] * mult);
   }
+  // Choice Scarf: ×1.5 Speed after stat stages (as in battle)
+  if (/^Choice Scarf$/.test(side.set.item)) boosted.spe = Math.floor(boosted.spe * 1.5);
   return { base, raw, boosted };
 }

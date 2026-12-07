@@ -15,7 +15,7 @@ import { exportSet, parseTeam, type CalcSet } from "@/lib/showdown-text";
 import { smogonSets, type NamedSet } from "@/lib/smogon-sets";
 
 export type CalcPokemon = { id: string; name: string; species: string; sprite: string };
-export type CalcTeam = { id: string; name: string; roster: string[] };
+export type CalcTeam = { id: string; name: string; coachName?: string; roster: string[] };
 
 const ACCENTS: [string, string] = ["#3b82f6", "#ef4444"];
 const IMPORTS_KEY = "ppl-calc-sets-v2";
@@ -206,7 +206,7 @@ export function CalcClient({
   const teamOptions = useMemo(
     () => [
       { value: "all", label: `All legal Pokémon (${pokemon.length})` },
-      ...teams.map((t) => ({ value: t.id, label: `${t.name}${t.id === myTeamId ? " (yours)" : ""}` })),
+      ...teams.map((t) => ({ value: t.id, label: `${t.name}${t.coachName ? ` (${t.coachName})` : ""}${t.id === myTeamId ? " · yours" : ""}` })),
     ],
     [myTeamId, pokemon.length, teams],
   );
@@ -230,8 +230,7 @@ export function CalcClient({
   const speeds = sides.map((s, i) => {
     const st = statsOf(gen, s);
     if (!st) return null;
-    let spe = st.boosted.spe;
-    if (/Choice Scarf/.test(s.set.item)) spe = Math.floor(spe * 1.5);
+    let spe = st.boosted.spe; // stat stages and Choice Scarf already applied
     if (s.status === "par") spe = Math.floor(spe * (gen.num >= 7 || gen.num === 0 ? 0.5 : 0.25));
     if (field.sides[i].isTailwind) spe *= 2;
     return spe;
